@@ -29,7 +29,7 @@
     }
   },
   "scripts": {
-    "build": "tsup",
+    "build": "tsc -b",
     "prepack": "npm run build",
     "test": "npm run typecheck",
     "typecheck": "tsc --noEmit",
