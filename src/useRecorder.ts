@@ -13,12 +13,14 @@ import {
 type RecordingCallback = (blob: Blob) => void;
 
 type UseRecorderResult = {
-  /** `true` while a recording is in progress and `false` otherwise */
+  /** Stays `true` until the recorder fires its stop event after the final chunk. */
   isRecording: boolean;
 
   /**
    * Starts or stops recording. Pass a callback when starting to receive
-   * the finished `Blob`. Does nothing when the stream ref is empty.
+   * the finished `Blob`. Starting requires a live stream and never requests
+   * device access. Stopping a recording keeps the preview live. Wait for
+   * `isRecording` to clear before starting another recording.
    *
    * @param callback Supplied when starting and ignored when stopping. Receives
    *   the recording when the recorder fires its stop event, which can happen
@@ -29,20 +31,37 @@ type UseRecorderResult = {
 };
 
 /**
- * Records the stream held by the ref when recording starts. Switching the
- * ref to another stream does not redirect an active recording.
+ * Records an already active stream. Stopping or replacing the stream ends
+ * the recording and delivers the final blob. Starting another stream leaves
+ * recording off until you call `toggleRecording()` again.
  *
- * @param streamRef Ref to the source stream, such as the one from `useStream`.
- * @returns `isRecording` and `toggleRecording` to start or stop capture.
+ * @param streamRef The ref object returned by `useStream()`.
+ * @returns `isRecording` and `toggleRecording` to control recording independently
+ *   of the camera and microphone.
  *
  * @example
  * ```tsx
- * const { streamRef, streamIsLive } = useStream();
+ * const {
+ *   streamRef, streamIsLive, streamIsStarting, startStream, stopStream,
+ * } = useStream();
  * const { isRecording, toggleRecording } = useRecorder(streamRef);
+ * if (!streamIsLive) {
+ *   return (
+ *     <button type="button" onClick={streamIsStarting ? stopStream : startStream}>
+ *       {streamIsStarting ? "Cancel" : "Start Stream"}
+ *     </button>
+ *   );
+ * }
  * return (
- *   <button disabled={!streamIsLive} onClick={() => toggleRecording(console.log)}>
- *     {isRecording ? "Stop" : "Record"}
- *   </button>
+ *   <>
+ *     <button
+ *       type="button"
+ *       onClick={() => toggleRecording((blob) => console.log(blob.size))}
+ *     >
+ *       {isRecording ? "Stop Recording" : "Record"}
+ *     </button>
+ *     <button type="button" onClick={stopStream}>Stop Stream</button>
+ *   </>
  * );
  * ```
  *
@@ -53,70 +72,56 @@ const useRecorder = (
 ): UseRecorderResult => {
   const [isRecording, setIsRecording] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const chunks = useRef<Blob[]>([]);
 
-  /** Register cleanup for the lifetime of the hook. */
-  useEffect(() => {
-    /** Stop an active recorder on unmount. */
-    return () => {
-      if (mediaRecorderRef.current?.state === "recording") {
-        mediaRecorderRef.current?.stop();
-      }
-    };
+  /** Ask for the final data once, including when the stream ref is already empty. */
+  const stopRecording = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder?.state === "recording") recorder.stop();
   }, []);
 
-  /**
-   * Starts a fresh recording if the stream is available.
-   * @param callback Receives the final blob after the stop event.
-   */
-  const startRecording = useCallback(
-    (callback?: RecordingCallback) => {
-      if (!streamRef.current) return;
-      mediaRecorderRef.current = new MediaRecorder(streamRef.current);
-      chunks.current = [];
-      /** Collect each chunk in delivery order. */
-      mediaRecorderRef.current.ondataavailable = (e) => {
-        chunks.current.push(e.data);
-      };
+  useEffect(() => stopRecording, [stopRecording]);
 
-      /** Combine all chunks after the final data event. */
-      mediaRecorderRef.current.onstop = () => {
-        setIsRecording(false);
-        const blob = new Blob(chunks.current, {
-          type: mediaRecorderRef.current!.mimeType,
-        });
-        if (callback) {
-          callback(blob);
-        }
-      };
-
-      mediaRecorderRef.current.start();
-
-      setIsRecording(true);
-    },
-    [streamRef],
-  );
-
-  /** Requests a stop. The stop event clears the recording state. */
-  const stopRecording = useCallback(() => {
-    if (!streamRef.current) return;
-    mediaRecorderRef.current?.stop();
-  }, [streamRef]);
+  /** Ref changes are visible after the stream owner renders a stop or switch. */
+  useEffect(() => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.stream !== streamRef.current) stopRecording();
+  });
 
   /**
-   * Starts or stops the recorder when a stream is present.
-   * @param callback Completion handler for a new recording only.
+   * Start only on live input. Keep the recorder until its final data arrives
+   * so repeated clicks cannot mix recordings or stop the same recorder twice.
+   * @param callback Receives the completed blob for this recording.
    */
   const toggleRecording = useCallback(
     (callback?: RecordingCallback) => {
-      if (!streamRef.current) return;
-      if (!isRecording) {
-        startRecording(callback);
-      } else {
+      if (mediaRecorderRef.current) {
         stopRecording();
+        return;
       }
+
+      const stream = streamRef.current;
+      if (!stream?.active) return;
+
+      const recorder = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+
+      /** Collect chunks in delivery order, including the last data event. */
+      recorder.ondataavailable = (event) => {
+        chunks.push(event.data);
+      };
+
+      /** Finish this session before invoking the caller's completion handler. */
+      recorder.onstop = () => {
+        mediaRecorderRef.current = null;
+        setIsRecording(false);
+        callback?.(new Blob(chunks, { type: recorder.mimeType }));
+      };
+
+      recorder.start();
+      mediaRecorderRef.current = recorder;
+      setIsRecording(true);
     },
-    [isRecording, startRecording, stopRecording, streamRef],
+    [stopRecording, streamRef],
   );
 
   return {

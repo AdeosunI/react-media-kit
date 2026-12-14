@@ -4,7 +4,7 @@
   <img src="https://developer.stackblitz.com/img/open_in_stackblitz.svg" alt="Open in StackBlitz" />
 </a>
 
-A browser-based example and showcase for [`@adeosuni/react-media-kit`](https://github.com/AdeosunI/react-media-kit), demonstrating how to capture, preview, control, and record audio and video streams. Choose a camera and microphone, preview the live stream, toggle either device, and record the stream to a video file.
+This demo uses [`useStream` and `useRecorder`](../../README.md#hooks) to preview the camera, select inputs, and save a recording. Opening the page leaves your camera and microphone off.
 
 ## Requirements
 
@@ -31,9 +31,21 @@ Already cloned the repository? Skip step 1. Already installed dependencies from 
    ```
 
 4. Open the local URL printed in the terminal (usually `http://localhost:5173`).
-5. Allow the browser to access your camera and microphone when prompted.
 
-Use the device selectors to choose your camera and microphone. Select **Record** to begin recording and **Stop Recording** to finish and download it.
+## Try the recorder
+
+1. Select **Start Stream** and allow camera and microphone access when prompted. The preview opens without recording.
+2. Choose a camera and microphone. Hover over the preview to show the camera and microphone toggles.
+3. Select **Record**. The device selectors are disabled while recording because switching inputs would end the recording. You can still mute the microphone or turn off video.
+4. Select **Stop Recording** to download `recording.webm` and keep the preview open, or **Stop Stream** to download the recording and release both devices.
+
+To record another clip after stopping the stream, select **Start Stream** and then **Record** again.
+
+### Cancelling or retrying
+
+Select **Cancel** while waiting for access or switching devices to return to the start screen. The browser may still show its permission prompt. Granting a cancelled request will not reopen the preview.
+
+If access fails, check the site's camera and microphone permissions and select **Start Stream** to retry.
 
 ## Other commands
 

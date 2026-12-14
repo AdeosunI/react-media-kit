@@ -16,6 +16,9 @@ function App() {
     micIsEnabled,
     videoIsEnabled,
     streamIsLive,
+    streamIsStarting,
+    startStream,
+    stopStream,
     handleCameraChangeById,
     handleMicChangeById,
     toggleCamera,
@@ -24,21 +27,50 @@ function App() {
 
   const { isRecording, toggleRecording } = useRecorder(streamRef);
 
+  if (!streamIsLive) {
+    return (
+      <main className="device-console">
+        <div className="video-shell">
+          <section className="video-frame stream-prompt">
+            <h1>{streamIsStarting ? "Starting stream…" : "Camera preview"}</h1>
+            <p role="status">
+              {streamIsStarting
+                ? "Allow camera and microphone access if prompted."
+                : "Start your camera and microphone, then choose when to record."}
+            </p>
+            {errorMessage && <p role="alert">{errorMessage}</p>}
+            <button
+              type="button"
+              className="stream-button"
+              onClick={streamIsStarting ? stopStream : startStream}
+            >
+              {streamIsStarting ? "Cancel" : "Start Stream"}
+            </button>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="device-console">
       <div className="video-shell">
-        <button
-          type="button"
-          className={`record-button ${isRecording ? "is-recording" : ""}`}
-          disabled={!streamIsLive}
-          onClick={() => {
-            toggleRecording((blob) => {
-              handleDownload(blob, "recording.webm");
-            });
-          }}
-        >
-          {isRecording ? "Stop Recording" : "Record"}
-        </button>
+        <div className="capture-actions">
+          <button type="button" className="stream-button" onClick={stopStream}>
+            Stop Stream
+          </button>
+          <button
+            type="button"
+            className={`record-button ${isRecording ? "is-recording" : ""}`}
+            onClick={() => {
+              toggleRecording((blob) => {
+                handleDownload(blob, "recording.webm");
+              });
+            }}
+          >
+            {isRecording ? "Stop Recording" : "Record"}
+          </button>
+        </div>
 
         <VideoPlayer
           micIsEnabled={micIsEnabled}
@@ -49,7 +81,11 @@ function App() {
         />
       </div>
 
-      <div className="device-selectors">
+      <fieldset
+        className="device-selectors"
+        disabled={isRecording}
+        aria-label="Input devices"
+      >
         <Selector
           id={cameraId}
           onChange={(event) => handleCameraChangeById(event.target.value)}
@@ -63,7 +99,13 @@ function App() {
           devices={mics}
           type="Microphone"
         />
-      </div>
+      </fieldset>
+
+      {isRecording && (
+        <p className="recording-note">
+          Stopping the stream also finishes and downloads your recording.
+        </p>
+      )}
 
       {errorMessage && (
         <p className="error-message" role="alert">

@@ -3,7 +3,6 @@ import {
   useEffect,
   useRef,
   useState,
-  useEffectEvent,
   type RefObject,
 } from "react";
 
@@ -13,32 +12,48 @@ import {
  */
 export interface UseStreamResult {
   /**
-   * Video input devices from the most recent device scan. Labels are blank
-   * until the user grants camera permission.
+   * Requests camera and microphone access. Calls while starting or live
+   * do nothing. Check `streamIsLive` and `errorMessage` for the result.
+   * @returns A promise that resolves even if access is denied. After a
+   *   failure, call `startStream()` again to retry.
+   */
+  startStream: () => Promise<void>;
+
+  /**
+   * Releases both devices, clears the preview and device lists, and finishes
+   * any active recording. Cancels a pending start or switch. If the browser
+   * grants access after cancellation, the hook releases those tracks immediately.
+   */
+  stopStream: () => void;
+
+  /** `true` while waiting for a new stream, including device switches. */
+  streamIsStarting: boolean;
+
+  /**
+   * Available cameras. The list is empty until the first device scan
+   * after activation and clears when capture stops.
    */
   cameras: MediaDeviceInfo[];
 
   /**
-   * Audio input devices from the most recent device scan. Labels are blank
-   * until the user grants microphone permission.
+   * Available microphones. The list is empty until the first device scan
+   * after activation and clears when capture stops.
    */
   mics: MediaDeviceInfo[];
 
   /**
-   * Selected camera ID, or `null` if unknown. During a switch this may
-   * reflect the requested device until the browser reports the actual ID.
+   * Active camera ID, or `null` if unavailable.
    */
   cameraId: string | null;
 
   /**
-   * Selected microphone ID, or `null` if unknown. During a switch this may
-   * reflect the requested device until the browser reports the actual ID.
+   * Active microphone ID, or `null` if unavailable.
    */
   micId: string | null;
 
   /**
    * A short message describing the most recent failure, or `""` if none.
-   * Cleared when a stream starts successfully.
+   * Starting a new request or stopping the stream clears the message.
    */
   errorMessage: string;
 
@@ -67,7 +82,8 @@ export interface UseStreamResult {
   streamIsLive: boolean;
 
   /**
-   * Restarts capture with new video settings and the selected microphone.
+   * Replaces a live stream with new video settings and the selected microphone.
+   * Ends any active recording. Does nothing while idle or starting.
    * Pass `false` for audio only. Check `streamIsLive` and `errorMessage`
    * for the result.
    *
@@ -78,7 +94,8 @@ export interface UseStreamResult {
   ) => void;
 
   /**
-   * Restarts capture with new audio settings and the selected camera.
+   * Replaces a live stream with new audio settings and the selected camera.
+   * Ends any active recording. Does nothing while idle or starting.
    * Pass `false` for video only. Check `streamIsLive` and `errorMessage`
    * for the result.
    *
@@ -89,8 +106,8 @@ export interface UseStreamResult {
   ) => void;
 
   /**
-   * Requests a camera by ID. Pass `"ideal"` to allow a fallback if the
-   * requested camera is unavailable.
+   * Switches cameras on a live stream and ends any active recording.
+   * Pass `"ideal"` to allow a fallback if the requested camera is unavailable.
    *
    * @param id A device ID from `cameras`.
    * @param match Defaults to `"exact"`, which requires the selected camera.
@@ -101,8 +118,8 @@ export interface UseStreamResult {
   ) => void;
 
   /**
-   * Requests a microphone by ID. Pass `"ideal"` to allow a fallback if the
-   * requested microphone is unavailable.
+   * Switches microphones on a live stream and ends any active recording.
+   * Pass `"ideal"` to allow a fallback if the requested microphone is unavailable.
    *
    * @param id A device ID from `mics`.
    * @param match Defaults to `"exact"`, which requires the selected microphone.
@@ -128,182 +145,169 @@ export interface UseStreamResult {
 }
 
 /**
- * Requests camera and microphone access on mount and previews the stream
- * through `videoRef`. Device changes can restart capture. Unmounting stops
- * the active tracks and invalidates pending requests.
+ * Starts idle. Call `startStream()` to request camera and microphone access.
+ * Attach `videoRef` to a video element to preview the stream. Calling
+ * `stopStream()` or unmounting releases the tracks and cancels pending requests.
  *
  * @returns Device lists, selected IDs, capture state, device controls, and
  *   the latest error message. Pass `streamRef` to `useRecorder` to record.
  *
  * @example
  * ```tsx
- * const { videoRef, errorMessage } = useStream();
- * return <><video ref={videoRef} autoPlay muted playsInline />{errorMessage}</>;
+ * const {
+ *   videoRef, startStream, stopStream, streamIsLive, streamIsStarting,
+ * } = useStream();
+ * const active = streamIsLive || streamIsStarting;
+ * return (
+ *   <>
+ *     <video ref={videoRef} autoPlay muted playsInline />
+ *     <button type="button" onClick={active ? stopStream : startStream}>
+ *       {streamIsStarting ? "Cancel" : streamIsLive ? "Stop" : "Start"}
+ *     </button>
+ *   </>
+ * );
  * ```
  */
 const useStream = (): UseStreamResult => {
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
-  const [cameraId, setCameraId] = useState<string | null>(null);
-  const [micId, setMicId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
-  const [streamIsLive, setStreamIsLive] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [streamIsStarting, setStreamIsStarting] = useState(false);
   const [micIsEnabled, setMicIsEnabled] = useState(false);
   const [videoIsEnabled, setVideoIsEnabled] = useState(false);
-  const streamRequestIdRef = useRef(0);
-  const deviceEnumerationRequestIdRef = useRef(0);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const pendingRequest = useRef<symbol | null>(null);
+  const cameraId = stream?.getVideoTracks()[0]?.getSettings().deviceId ?? null;
+  const micId = stream?.getAudioTracks()[0]?.getSettings().deviceId ?? null;
+
+  /** Invalidate pending permissions and release hardware, including on unmount. */
+  const releaseStream = useCallback(() => {
+    pendingRequest.current = null;
+    const previous = streamRef.current;
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    for (const track of previous?.getTracks() ?? []) track.stop();
+  }, []);
+
+  /** Release inputs on unmount without setting component state. */
+  useEffect(() => releaseStream, [releaseStream]);
+
+  /** Return to idle without allowing device events to reopen the stream. */
+  const stopStream = useCallback(() => {
+    releaseStream();
+    setStream(null);
+    setStreamIsStarting(false);
+    setVideoIsEnabled(false);
+    setMicIsEnabled(false);
+    setCameras([]);
+    setMics([]);
+    setErrorMessage("");
+  }, [releaseStream]);
 
   /**
-   * Stops the current tracks before requesting a replacement stream. Only
-   * the latest request can update the preview or report a failure.
-   *
-   * @param constraints Audio and video settings passed to `getUserMedia`.
-   * @returns A promise resolving to the stream, `null` on failure, or
-   *   `undefined` if a newer request or cleanup superseded this one.
+   * Replace the current stream. A permission prompt cannot be dismissed
+   * programmatically, so release any tracks granted after cancellation.
+   * @param constraints Audio and video settings passed to the browser.
    */
   const showStream = useCallback(
     async (constraints: MediaStreamConstraints) => {
-      const nextCameraId = getDeviceIdFromConstraints(constraints, "video");
-      const nextMicId = getDeviceIdFromConstraints(constraints, "audio");
-      const streamRequestId = ++streamRequestIdRef.current;
-
+      stopStream();
+      const request = Symbol();
+      pendingRequest.current = request;
+      setStreamIsStarting(true);
       try {
-        streamRef.current?.getTracks().forEach(
-          /** Release the previous input. */
-          (track) => track.stop(),
-        );
-        streamRef.current = null;
-
-        setVideoIsEnabled(false);
-        setMicIsEnabled(false);
-        setStreamIsLive(false);
-
-        setCameraId(nextCameraId);
-        setMicId(nextMicId);
-
-        const nextStream =
-          await navigator.mediaDevices.getUserMedia(constraints);
-
-        if (streamRequestId !== streamRequestIdRef.current) {
-          nextStream.getTracks().forEach(
-            /** Release the superseded input. */
-            (track) => track.stop(),
-          );
+        const next = await navigator.mediaDevices.getUserMedia(constraints);
+        if (pendingRequest.current !== request) {
+          for (const track of next.getTracks()) track.stop();
           return;
         }
 
-        streamRef.current = nextStream;
-        if (videoRef.current) videoRef.current.srcObject = nextStream;
-
-        setCameraId(
-          nextStream.getVideoTracks()[0]?.getSettings().deviceId ?? null,
-        );
-        setMicId(
-          nextStream.getAudioTracks()[0]?.getSettings().deviceId ?? null,
-        );
-        setVideoIsEnabled(true);
-        setMicIsEnabled(true);
-        setStreamIsLive(true);
-        setErrorMessage("");
-
-        return nextStream;
+        streamRef.current = next;
+        setStream(next);
+        setVideoIsEnabled(next.getVideoTracks()[0]?.enabled ?? false);
+        setMicIsEnabled(next.getAudioTracks()[0]?.enabled ?? false);
       } catch (error) {
-        if (streamRequestId !== streamRequestIdRef.current) {
-          return;
-        }
+        if (pendingRequest.current !== request) return;
         console.error("Could not access media devices.", error);
         setErrorMessage("Could not access the selected camera or microphone.");
-        return null;
-      }
-    },
-    [],
-  );
-
-  /**
-   * Refreshes the input lists and discards stale scans. If a selection changes,
-   * restarts capture with the first available replacement when both inputs exist.
-   */
-  const handleDeviceChange = useEffectEvent(async () => {
-    const deviceEnumerationRequestId = ++deviceEnumerationRequestIdRef.current;
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      if (deviceEnumerationRequestId !== deviceEnumerationRequestIdRef.current)
-        return;
-
-      const nextCameras = devices.filter(
-        /** Select camera inputs. */
-        (d) => d.kind === "videoinput",
-      );
-      const nextMics = devices.filter(
-        /** Select microphone inputs. */
-        (d) => d.kind === "audioinput",
-      );
-
-      setCameras(nextCameras);
-      setMics(nextMics);
-
-      const nextCameraId = nextCameras.some(
-        /** Check whether the selected camera is still available. */
-        (d) => d.deviceId === cameraId,
-      )
-        ? cameraId
-        : (nextCameras[0]?.deviceId ?? null);
-
-      const nextMicId = nextMics.some(
-        /** Check whether the selected microphone is still available. */
-        (d) => d.deviceId === micId,
-      )
-        ? micId
-        : (nextMics[0]?.deviceId ?? null);
-
-      if (nextCameraId !== cameraId || nextMicId !== micId) {
-        if (nextCameraId && nextMicId) {
-          await showStream({
-            video: { deviceId: { exact: nextCameraId } },
-            audio: { deviceId: { exact: nextMicId } },
-          });
+      } finally {
+        if (pendingRequest.current === request) {
+          pendingRequest.current = null;
+          setStreamIsStarting(false);
         }
       }
-    } catch {
-      if (
-        deviceEnumerationRequestId === deviceEnumerationRequestIdRef.current
-      ) {
-        setErrorMessage("Could not read the available media devices.");
+    },
+    [stopStream],
+  );
+
+  /** Request both inputs once, even if the user clicks twice before rendering. */
+  const startStream = useCallback(async () => {
+    if (streamRef.current || pendingRequest.current) return;
+    await showStream({ video: true, audio: true });
+  }, [showStream]);
+
+  /** Only monitor devices and attach the preview during a live session. */
+  useEffect(() => {
+    if (!stream || streamRef.current !== stream) return;
+    const video = videoRef.current;
+    if (video) video.srcObject = stream;
+    const devices = navigator.mediaDevices;
+    let scanId = 0;
+
+    /** Ignore stale scans and replace disconnected inputs during capture. */
+    async function refreshDevices() {
+      const scan = ++scanId;
+      try {
+        const inputs = await devices.enumerateDevices();
+        if (scan !== scanId || streamRef.current !== stream) return;
+
+        const cameras = inputs.filter((d) => d.kind === "videoinput");
+        const mics = inputs.filter((d) => d.kind === "audioinput");
+        setCameras(cameras);
+        setMics(mics);
+
+        const nextCamera =
+          cameraId && !cameras.some((d) => d.deviceId === cameraId)
+            ? cameras[0]?.deviceId
+            : cameraId;
+        const nextMic =
+          micId && !mics.some((d) => d.deviceId === micId)
+            ? mics[0]?.deviceId
+            : micId;
+        if (
+          nextCamera &&
+          nextMic &&
+          (nextCamera !== cameraId || nextMic !== micId)
+        ) {
+          void showStream({
+            video: { deviceId: { exact: nextCamera } },
+            audio: { deviceId: { exact: nextMic } },
+          });
+        }
+      } catch {
+        if (scan === scanId && streamRef.current === stream) {
+          setErrorMessage("Could not read the available media devices.");
+        }
       }
     }
-  });
 
-  /** Start capture and monitor changes to connected devices. */
-  useEffect(() => {
-    /** Requests both inputs before scanning so the browser can expose device labels. */
-    async function initialize() {
-      const stream = await showStream({ video: true, audio: true });
-      if (!stream) return;
-
-      handleDeviceChange();
+    /** Reset controls if the browser ends capture outside the hook. */
+    function handleInactive() {
+      if (streamRef.current === stream) stopStream();
     }
 
-    /** Forwards device changes to the latest scan logic. */
-    const handler = () => {
-      handleDeviceChange();
-    };
-
-    void initialize();
-    navigator.mediaDevices.addEventListener("devicechange", handler);
-
-    /** Invalidate pending work, release devices, and unsubscribe. */
+    void refreshDevices();
+    devices.addEventListener("devicechange", refreshDevices);
+    stream.addEventListener("inactive", handleInactive);
     return () => {
-      streamRequestIdRef.current++;
-      deviceEnumerationRequestIdRef.current++;
-      streamRef.current?.getTracks().forEach(
-        /** Release the active input. */
-        (track) => track.stop(),
-      );
-      navigator.mediaDevices.removeEventListener("devicechange", handler);
+      scanId++;
+      devices.removeEventListener("devicechange", refreshDevices);
+      stream.removeEventListener("inactive", handleInactive);
+      if (video?.srcObject === stream) video.srcObject = null;
     };
-  }, [showStream]);
+  }, [stream, cameraId, micId, showStream, stopStream]);
 
   /**
    * Requests a new stream while preserving the other input by ID.
@@ -312,7 +316,8 @@ const useStream = (): UseStreamResult => {
   function handleCameraChange(
     cameraConstraints: NonNullable<MediaStreamConstraints["video"]>,
   ) {
-    showStream({
+    if (!streamRef.current) return;
+    void showStream({
       video: cameraConstraints,
       audio: micId !== null ? { deviceId: { exact: micId } } : false,
     });
@@ -325,7 +330,8 @@ const useStream = (): UseStreamResult => {
   function handleMicChange(
     micConstraints: NonNullable<MediaStreamConstraints["audio"]>,
   ) {
-    showStream({
+    if (!streamRef.current) return;
+    void showStream({
       video: cameraId !== null ? { deviceId: { exact: cameraId } } : false,
       audio: micConstraints,
     });
@@ -387,7 +393,10 @@ const useStream = (): UseStreamResult => {
     streamRef,
     micIsEnabled,
     videoIsEnabled,
-    streamIsLive,
+    streamIsLive: stream !== null,
+    streamIsStarting,
+    startStream,
+    stopStream,
     handleCameraChange,
     handleMicChange,
     toggleCamera,
@@ -398,30 +407,3 @@ const useStream = (): UseStreamResult => {
 };
 
 export default useStream;
-
-/**
- * Reads a tentative selection before the browser resolves a stream request.
- *
- * @param constraints Settings for the requested stream.
- * @param kind Track kind to inspect.
- * @returns A plain string ID or a single `ideal` ID. Returns `null` for
- *   other forms, including `exact` constraints and lists.
- */
-const getDeviceIdFromConstraints = (
-  constraints: MediaStreamConstraints,
-  kind: "audio" | "video",
-): string | null => {
-  if (typeof constraints[kind] === "object") {
-    if (typeof constraints[kind].deviceId === "string") {
-      return constraints[kind].deviceId;
-    }
-    if (
-      typeof constraints[kind].deviceId === "object" &&
-      "ideal" in constraints[kind].deviceId &&
-      typeof constraints[kind].deviceId.ideal === "string"
-    ) {
-      return constraints[kind].deviceId.ideal;
-    }
-  }
-  return null;
-};

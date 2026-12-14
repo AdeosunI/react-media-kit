@@ -34,8 +34,36 @@
   margin: 0 auto;
 }
 
+.video-frame.stream-prompt {
+  box-sizing: border-box;
+  min-height: 260px;
+  align-content: center;
+  gap: 12px;
+  padding: 20px;
+  text-align: center;
+  font-size: 15px;
+}
+
+.stream-prompt h1 {
+  color: inherit;
+  font-size: clamp(22px, 5vw, 32px);
+  letter-spacing: normal;
+}
+
+.stream-prompt [role="alert"] {
+  color: #ffbcbc;
+}
+
+.capture-actions {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stream-button,
 .record-button {
-  position: static;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -43,12 +71,20 @@
   padding: 0 18px;
   border: none;
   border-radius: 999px;
-  background: linear-gradient(135deg, #ff4d4d, #d92626);
+  background: var(--console-accent);
   color: #fff;
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.02em;
   cursor: pointer;
+}
+
+.stream-button:hover {
+  background: #0d6451;
+}
+
+.record-button {
+  background: linear-gradient(135deg, #ff4d4d, #d92626);
   box-shadow: 0 10px 22px rgb(217 38 38 / 28%);
   transition:
     transform 0.2s ease,
@@ -80,12 +116,6 @@
   outline-offset: 3px;
 }
 
-.record-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  box-shadow: none;
-}
-
 .record-button.is-recording {
   background: #8f1d24;
   box-shadow: 0 10px 22px rgb(143 29 36 / 28%);
@@ -111,6 +141,11 @@
   .record-button.is-recording::before {
     animation: none;
   }
+}
+
+.recording-note {
+  width: min(100%, 860px);
+  margin: 0 auto;
 }
 
 .error-message {
