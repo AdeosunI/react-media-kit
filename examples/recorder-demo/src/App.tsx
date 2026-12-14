@@ -1,4 +1,6 @@
 import "./App.css";
+import { useState } from "react";
+import WebRTCPanel from "./components/WebRTCPanel";
 import { useRecorder, useStream } from "@adeosuni/react-media-kit";
 import Selector from "./components/Selector";
 import VideoPlayer from "./components/VideoPlayer";
@@ -27,6 +29,16 @@ function App() {
 
   const { isRecording, toggleRecording } = useRecorder(streamRef);
 
+  const [watching, setWatching] = useState(false);
+
+  if (watching) {
+    return (
+      <main className="device-console">
+        <WebRTCPanel onExit={() => setWatching(false)} />
+      </main>
+    );
+  }
+
   if (!streamIsLive) {
     return (
       <main className="device-console">
@@ -36,7 +48,7 @@ function App() {
             <p role="status">
               {streamIsStarting
                 ? "Allow camera and microphone access if prompted."
-                : "Start your camera and microphone, then choose when to record."}
+                : "Start your camera and microphone to record or share a stream."}
             </p>
             {errorMessage && <p role="alert">{errorMessage}</p>}
             <button
@@ -46,6 +58,15 @@ function App() {
             >
               {streamIsStarting ? "Cancel" : "Start Stream"}
             </button>
+            {!streamIsStarting && (
+              <button
+                type="button"
+                className="watch-button"
+                onClick={() => setWatching(true)}
+              >
+                Watch a Stream
+              </button>
+            )}
           </section>
         </div>
       </main>
@@ -106,6 +127,8 @@ function App() {
           Stopping the stream also finishes and downloads your recording.
         </p>
       )}
+
+      <WebRTCPanel streamRef={streamRef} />
 
       {errorMessage && (
         <p className="error-message" role="alert">

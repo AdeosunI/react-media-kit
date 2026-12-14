@@ -36,10 +36,13 @@
 
 .video-frame.stream-prompt {
   box-sizing: border-box;
-  min-height: 260px;
+  min-height: min-content;
+  height: auto;
+  aspect-ratio: auto;
+  max-height: none;
   align-content: center;
   gap: 12px;
-  padding: 20px;
+  padding: clamp(30px, 9vw, 100px) 20px;
   text-align: center;
   font-size: 15px;
 }
@@ -52,6 +55,17 @@
 
 .stream-prompt [role="alert"] {
   color: #ffbcbc;
+}
+
+.watch-button {
+  border: 0;
+  padding: 8px 14px;
+  background: transparent;
+  color: #a9efda;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
 }
 
 .capture-actions {
