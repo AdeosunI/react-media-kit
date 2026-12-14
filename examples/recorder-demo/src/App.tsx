@@ -83,11 +83,7 @@ function App() {
           <button
             type="button"
             className={`record-button ${isRecording ? "is-recording" : ""}`}
-            onClick={() => {
-              toggleRecording((blob) => {
-                handleDownload(blob, "recording.webm");
-              });
-            }}
+            onClick={() => toggleRecording(handleDownload)}
           >
             {isRecording ? "Stop Recording" : "Record"}
           </button>

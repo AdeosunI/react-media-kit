@@ -12,8 +12,9 @@ Object.defineProperty(globalThis, "navigator", {
 });
 
 /** Simulate independent tracks so releasing just one cannot pass a cleanup test. */
-function makeStream() {
-  const tracks = ["camera", "mic"].map((deviceId) => ({
+function makeStream(inputs = ["camera", "mic"]) {
+  const tracks = inputs.map((deviceId) => ({
+    kind: deviceId === "camera" ? "video" : "audio",
     enabled: true,
     stopped: false,
     getSettings: () => ({ deviceId }),
@@ -26,8 +27,8 @@ function makeStream() {
     get: () => tracks.some((track) => !track.stopped),
   });
   stream.getTracks = () => tracks;
-  stream.getVideoTracks = () => [tracks[0]];
-  stream.getAudioTracks = () => [tracks[1]];
+  stream.getVideoTracks = () => tracks.filter((track) => track.kind === "video");
+  stream.getAudioTracks = () => tracks.filter((track) => track.kind === "audio");
   return stream;
 }
 
@@ -107,6 +108,63 @@ test("only explicit activation requests access, even in Strict Mode", async (t) 
   assert.equal(state.cameras.length, 0);
   devices.dispatchEvent(new Event("devicechange"));
   assert.equal(devices.enumerateDevices.mock.callCount(), 1);
+});
+
+test("switching either input preserves mute settings on the actual replacement tracks", async (t) => {
+  const state = await mount(t);
+  await act(state.startStream);
+  const first = state.streamRef.current;
+  await act(state.toggleMicrophone);
+  await act(async () => state.handleCameraChangeById("camera"));
+
+  const second = state.streamRef.current;
+  assert.notEqual(second, first);
+  assert.equal(second.getAudioTracks()[0].enabled, false);
+  assert.equal(second.getVideoTracks()[0].enabled, true);
+  assert.equal(state.micIsEnabled, false);
+
+  await act(state.toggleCamera);
+  await act(async () => state.handleMicChangeById("mic"));
+  const third = state.streamRef.current;
+  assert.notEqual(third, second);
+  assert.ok(third.getTracks().every((track) => !track.enabled));
+  assert.equal(state.videoIsEnabled, false);
+  assert.equal(state.micIsEnabled, false);
+
+  await act(state.stopStream);
+  await act(state.startStream);
+  assert.ok(state.streamRef.current.getTracks().every((track) => track.enabled));
+});
+
+test("temporarily omitting video preserves the camera toggle when restored", async (t) => {
+  const state = await mount(t);
+  await act(state.startStream);
+  await act(state.toggleCamera);
+  const audioOnly = makeStream(["mic"]);
+  devices.getUserMedia.mock.mockImplementationOnce(async () => audioOnly);
+  await act(async () => state.handleCameraChange(false));
+  assert.equal(state.cameraId, null);
+  await act(async () => state.handleCameraChange(true));
+  assert.equal(audioOnly.active, false);
+  assert.equal(state.streamRef.current.getVideoTracks()[0].enabled, false);
+  assert.equal(state.micIsEnabled, true);
+});
+
+test("the finished blob retains its format if the browser clears the recorder MIME type", async (t) => {
+  const state = await mount(t);
+  const finish = t.mock.fn();
+  t.mock.method(MediaRecorder.prototype, "stop", function () {
+    this.state = "inactive";
+    this.mimeType = "";
+    this.ondataavailable({ data: new Blob(["video"], { type: "video/mp4;codecs=avc1" }) });
+    this.onstop();
+  });
+  await act(state.startStream);
+  await act(() => state.toggleRecording(finish));
+  await act(() => state.toggleRecording());
+  const [blob] = finish.mock.calls[0].arguments;
+  assert.equal(blob.type, "video/mp4;codecs=avc1");
+  assert.equal(await blob.text(), "video");
 });
 
 test("a late permission grant cannot replace a restarted stream", async (t) => {

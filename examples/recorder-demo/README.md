@@ -35,11 +35,11 @@ Already cloned the repository? Skip step 1. Already installed dependencies from 
 ## Try the recorder
 
 1. Select **Start Stream** and allow camera and microphone access when prompted. The preview opens without recording.
-2. Choose a camera and microphone. Hover over the preview to show the camera and microphone toggles.
+2. Choose a camera and microphone. Hover over the preview to show the camera and microphone toggles. Changing devices preserves both toggle settings.
 3. Select **Record**. The device selectors are disabled while recording because switching inputs would end the recording. You can still mute the microphone or turn off video.
-4. Select **Stop Recording** to download `recording.webm` and keep the preview open, or **Stop Stream** to download the recording and release both devices.
+4. Select **Stop Recording** to download the file and keep the preview open, or **Stop Stream** to download the recording and release both devices. The filename follows the browser's recording format, such as `recording.webm` or `recording.mp4`.
 
-To record another clip after stopping the stream, select **Start Stream** and then **Record** again.
+To record another clip after stopping the stream, select **Start Stream** and then **Record** again. A fresh session starts with both devices enabled.
 
 ### Cancelling or retrying
 
@@ -60,13 +60,36 @@ Select **Start Stream**, then **Test Here**. The demo connects two WebRTC peers 
 3. **Viewer** — Select **Copy answer** and return the text to the sender.
 4. **Sender** — Paste the answer into **Viewer’s answer** and select **Connect**. Wait for **Connected** on both sides.
 
-Share the full messages privately with the intended peer. This demo has no signaling server or configured STUN or TURN servers. Start with two tabs on one computer. For separate devices, use HTTPS on the sender and try the same local network. Some networks require a relay. See [connecting separate devices](../../README.md#connecting-separate-devices).
+Share the full messages privately with the intended peer. Start with two tabs on one computer. For separate devices, use HTTPS on the sender and try the same local network. Some networks require a relay.
+
+### Network settings
+
+The demo uses no external ICE servers by default. To connect across networks, expand **Network settings (optional)** on each peer before creating an offer or answer.
+
+1. Enter your provider's STUN URL to help discover reachable addresses.
+2. For relayed connections, enter your TURN URL, username, and temporary credential. You can use TURN without a separate STUN server.
+3. To check that TURN works, select **Require TURN relay** on both peers and connect. This disables direct connections. Leave it unchecked for normal use.
+
+**Test Here** applies the same settings to both peers. The demo keeps settings in component memory through a reset and clears them when you leave the panel. Do not put TURN credentials in messages, source files, or public environment variables.
 
 ### Stop or retry
 
 - **Disconnect** ends sharing and keeps local capture and recording active. Use it on both peers for an immediate reset.
 - **Stop Stream** releases the devices, ends sharing, and finishes any recording. Switching inputs also ends sharing.
 - **Reset** cancels a pending exchange. If setup fails, start again with a fresh offer and answer.
+
+## Browser checks before release
+
+Run these checks in Chrome, Firefox, and Safari on localhost or HTTPS.
+
+| Check | Expected result |
+| --- | --- |
+| Start, deny access, then retry after granting permission | An error appears on denial. Retrying starts the preview. |
+| Mute the microphone and switch cameras, then disable video and switch microphones | The muted microphone stays silent and the disabled camera stays off. |
+| Record a short clip and play the download | Audio and video play. The filename matches the browser's container format. |
+| Use **Test Here**, then disconnect | The second video plays, audio works after unmuting, and the local preview stays active after disconnect. |
+| Connect two different browsers using the offer and answer | The viewer receives both tracks without requesting device access. |
+| Enable **Require TURN relay** with valid credentials on both devices | Playback works across different networks through the relay. |
 
 ## Other commands
 

@@ -40,8 +40,21 @@ function ShareCode({ text, label }: { text: string; label: string }) {
 
 /** Exchange descriptions manually or connect two real peers in this tab. */
 export default function WebRTCPanel({ streamRef, onExit }: Props) {
-  const peer = useWebRTC(streamRef);
-  const viewer = useWebRTC();
+  const [stun, setStun] = useState("");
+  const [turn, setTurn] = useState("");
+  const [username, setUsername] = useState("");
+  const [credential, setCredential] = useState("");
+  const [relayOnly, setRelayOnly] = useState(false);
+  const iceServers: RTCIceServer[] = [];
+  if (stun.trim()) iceServers.push({ urls: stun.trim() });
+  if (turn.trim()) iceServers.push({ urls: turn.trim(), username, credential });
+
+  const configuration: RTCConfiguration = {
+    iceServers,
+    iceTransportPolicy: relayOnly ? "relay" : "all",
+  };
+  const peer = useWebRTC(streamRef, configuration);
+  const viewer = useWebRTC(undefined, configuration);
   const [localCode, setLocalCode] = useState("");
   const [input, setInput] = useState("");
   const [testing, setTesting] = useState(false);
@@ -68,6 +81,18 @@ export default function WebRTCPanel({ streamRef, onExit }: Props) {
 
   /** Create an offer, return an answer, or finish the sender's handshake. */
   async function connect(testHere = false) {
+    if (stun.trim() && !/^stuns?:/i.test(stun.trim())) {
+      setError("Enter a STUN URL starting with stun: or stuns:.");
+      return;
+    }
+    if ((relayOnly || turn.trim()) && !/^turns?:/i.test(turn.trim())) {
+      setError("Enter a TURN URL starting with turn: or turns:.");
+      return;
+    }
+    if (turn.trim() && (!username.trim() || !credential)) {
+      setError("Enter the username and temporary credential for your TURN server.");
+      return;
+    }
     let message: RTCSessionDescriptionInit | undefined;
     if (!sending || localCode) {
       const expected = sending ? "answer" : "offer";
@@ -133,6 +158,62 @@ export default function WebRTCPanel({ streamRef, onExit }: Props) {
           {status}
         </span>
       </div>
+
+      {idle && !busy && (
+        <details className="network-settings">
+          <summary>Network settings (optional)</summary>
+          <p>
+            Leave blank for a local test. For other networks, use your own
+            servers and temporary TURN credentials. These settings stay in
+            this panel and are separate from the offer and answer.
+          </p>
+          <div className="network-fields">
+            <label>
+              STUN URL
+              <input
+                value={stun}
+                placeholder="stun:stun.example.com:3478"
+                spellCheck={false}
+                onChange={(event) => setStun(event.target.value)}
+              />
+            </label>
+            <label>
+              TURN URL
+              <input
+                value={turn}
+                placeholder="turns:turn.example.com:5349"
+                spellCheck={false}
+                onChange={(event) => setTurn(event.target.value)}
+              />
+            </label>
+            <label>
+              TURN username
+              <input
+                autoComplete="off"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+              />
+            </label>
+            <label>
+              TURN credential
+              <input
+                type="password"
+                autoComplete="off"
+                value={credential}
+                onChange={(event) => setCredential(event.target.value)}
+              />
+            </label>
+          </div>
+          <label>
+            <input
+              type="checkbox"
+              checked={relayOnly}
+              onChange={(event) => setRelayOnly(event.target.checked)}
+            />{" "}
+            Require TURN relay
+          </label>
+        </details>
+      )}
 
       {sending && idle && !busy && (
         <>

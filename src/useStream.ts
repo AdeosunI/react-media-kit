@@ -12,7 +12,8 @@ import {
  */
 export interface UseStreamResult {
   /**
-   * Requests camera and microphone access. Calls while starting or live
+   * Starts a new session with both inputs enabled. Device changes preserve
+   * their toggle settings until the session ends. Calls while starting or live
    * do nothing. Check `streamIsLive` and `errorMessage` for the result.
    * @returns A promise that resolves even if access is denied. After a
    *   failure, call `startStream()` again to retry.
@@ -83,6 +84,7 @@ export interface UseStreamResult {
 
   /**
    * Replaces a live stream with new video settings and the selected microphone.
+   * Preserves both camera and microphone toggle settings.
    * Ends any active recording. Does nothing while idle or starting.
    * Pass `false` for audio only. Check `streamIsLive` and `errorMessage`
    * for the result.
@@ -95,6 +97,7 @@ export interface UseStreamResult {
 
   /**
    * Replaces a live stream with new audio settings and the selected camera.
+   * Preserves both camera and microphone toggle settings.
    * Ends any active recording. Does nothing while idle or starting.
    * Pass `false` for video only. Check `streamIsLive` and `errorMessage`
    * for the result.
@@ -179,6 +182,8 @@ const useStream = (): UseStreamResult => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const pendingRequest = useRef<symbol | null>(null);
+  // Keep each input's last setting even when a switch temporarily omits it.
+  const enabledInputs = useRef({ audio: true, video: true });
   const cameraId = stream?.getVideoTracks()[0]?.getSettings().deviceId ?? null;
   const micId = stream?.getAudioTracks()[0]?.getSettings().deviceId ?? null;
 
@@ -213,6 +218,15 @@ const useStream = (): UseStreamResult => {
    */
   const showStream = useCallback(
     async (constraints: MediaStreamConstraints) => {
+      const previous = streamRef.current;
+      enabledInputs.current = previous
+        ? {
+            audio:
+              previous.getAudioTracks()[0]?.enabled ?? enabledInputs.current.audio,
+            video:
+              previous.getVideoTracks()[0]?.enabled ?? enabledInputs.current.video,
+          }
+        : { audio: true, video: true };
       stopStream();
       const request = Symbol();
       pendingRequest.current = request;
@@ -224,6 +238,13 @@ const useStream = (): UseStreamResult => {
           return;
         }
 
+        // Apply mute settings before the preview, recorder or peer sees the tracks.
+        for (const track of next.getAudioTracks()) {
+          track.enabled = enabledInputs.current.audio;
+        }
+        for (const track of next.getVideoTracks()) {
+          track.enabled = enabledInputs.current.video;
+        }
         streamRef.current = next;
         setStream(next);
         setVideoIsEnabled(next.getVideoTracks()[0]?.enabled ?? false);

@@ -75,6 +75,34 @@
   outline: 2px solid var(--console-accent);
 }
 
+.network-settings summary {
+  color: var(--console-accent);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.network-settings p {
+  margin-top: 8px;
+}
+
+.network-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.network-fields input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid #cbd8d2;
+  border-radius: 6px;
+  font: inherit;
+}
+
 .peer-panel .secondary {
   min-height: 42px;
   padding: 0 18px;

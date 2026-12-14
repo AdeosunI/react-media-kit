@@ -110,6 +110,8 @@ Both ID methods default to `"exact"`, which requires the selected device. Pass `
 
 **Switching inputs ends recording and sharing.** Changing devices or constraints releases the current stream before requesting its replacement. Use `toggleMicrophone()` or `toggleCamera()` to mute audio or hide video while keeping the recording and WebRTC connection active.
 
+Switching devices preserves both toggle settings, even if you temporarily omit a track. For example, switching cameras while muted keeps the new microphone track muted. Stopping the stream and starting a fresh session enables both inputs again.
+
 ### [`useRecorder`](./src/useRecorder.ts)
 
 `useRecorder(streamRef)` uses the browser's `MediaRecorder` API to record the stream in `streamRef.current` when recording starts.
@@ -128,7 +130,7 @@ Pass a callback **when you start recording**. Calling `toggleRecording()` again 
 | Replace the stream | The recording finishes on the old stream. Recording on the new stream requires another call to `toggleRecording()`. |
 | The stream ends or the component unmounts | The recording finishes. The callback can run after unmount. |
 
-Your callback decides what to do with the blob. See the [recorder demo](#recorder-demo) for a download example.
+Your callback decides what to do with the blob. Check `blob.type` when saving it because the browser chooses the recording format. The [demo download helper](./examples/recorder-demo/src/utils/handleDownload.ts) uses the container type to choose a matching extension and leaves it off if the format is unknown.
 
 ### [`useWebRTC`](./src/useWebRTC.ts)
 
@@ -215,3 +217,5 @@ The three signaling methods return promises. Catch rejections for invalid messag
 Use a private channel between the intended peers, such as your app's authenticated WebSocket connection. Send the descriptions with `JSON.stringify()` and parse them with `JSON.parse()` on receipt. The [demo](./examples/recorder-demo/src/components/WebRTCPanel.tsx) uses copy and paste. The audio and video travel over WebRTC.
 
 The package supplies no default ICE servers. For connections across networks, pass your own `RTCConfiguration` when creating each peer. For example, use `useWebRTC(streamRef, { iceServers })` on the sender and `useWebRTC(undefined, { iceServers })` on a receive-only viewer. STUN helps peers discover reachable addresses. TURN relays media when a direct connection is unavailable. Obtain short-lived TURN credentials from your backend.
+
+Use the [demo network settings](./examples/recorder-demo/README.md#network-settings) to test your servers. Set `iceTransportPolicy` to `"relay"` to require a TURN connection when testing.

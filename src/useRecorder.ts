@@ -8,7 +8,8 @@ import {
 
 /**
  * Receives the assembled recording after the recorder stops.
- * @param blob All recorded chunks in the recorder’s output format.
+ * @param blob All recorded chunks. Use `blob.type` to identify the browser's
+ *   recording format when choosing a file extension.
  */
 type RecordingCallback = (blob: Blob) => void;
 
@@ -114,7 +115,9 @@ const useRecorder = (
       recorder.onstop = () => {
         mediaRecorderRef.current = null;
         setIsRecording(false);
-        callback?.(new Blob(chunks, { type: recorder.mimeType }));
+        // Some browsers reset recorder.mimeType before dispatching stop.
+        const type = chunks.find((chunk) => chunk.type)?.type || recorder.mimeType;
+        callback?.(new Blob(chunks, { type }));
       };
 
       recorder.start();
